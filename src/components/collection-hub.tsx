@@ -652,35 +652,37 @@ export function CollectionHub({
                   {marketNotice}
                 </p>
               )}
-              <dl className="card-detail-stats">
-                <div>
-                  <dt>RAREZA</dt>
-                  <dd>
-                    {getEditionDetails(selectedCard.specialEditionCode)?.label ??
-                      getRarityDetails(selectedCard.rarityCode).label}
-                  </dd>
-                </div>
-                <div>
-                  <dt>EQUIPO</dt>
-                  <dd>{selectedCard.teamName || "Sin equipo"}</dd>
-                </div>
-                <div>
-                  <dt>JUEGO</dt>
-                  <dd>{selectedCard.game || "No especificado"}</dd>
-                </div>
-                <div>
-                  <dt>PODER</dt>
-                  <dd>{selectedCard.total?.toLocaleString("es-ES") ?? "N/D"}</dd>
-                </div>
-                <div>
-                  <dt>TÉCNICAS</dt>
-                  <dd>{selectedCard.techniqueCount ?? "N/D"}</dd>
-                </div>
-                <div>
-                  <dt>COPIAS</dt>
-                  <dd>{selectedCardCopies}</dd>
-                </div>
-              </dl>
+              {view === "catalog" && (
+                <dl className="card-detail-stats">
+                  <div>
+                    <dt>RAREZA</dt>
+                    <dd>
+                      {getEditionDetails(selectedCard.specialEditionCode)?.label ??
+                        getRarityDetails(selectedCard.rarityCode).label}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>EQUIPO</dt>
+                    <dd>{selectedCard.teamName || "Sin equipo"}</dd>
+                  </div>
+                  <div>
+                    <dt>JUEGO</dt>
+                    <dd>{selectedCard.game || "No especificado"}</dd>
+                  </div>
+                  <div>
+                    <dt>PODER</dt>
+                    <dd>{selectedCard.total?.toLocaleString("es-ES") ?? "N/D"}</dd>
+                  </div>
+                  <div>
+                    <dt>TÉCNICAS</dt>
+                    <dd>{selectedCard.techniqueCount ?? "N/D"}</dd>
+                  </div>
+                  <div>
+                    <dt>COPIAS</dt>
+                    <dd>{selectedCardCopies}</dd>
+                  </div>
+                </dl>
+              )}
               <p className="card-detail-balance">
                 SALDO: ◈ {progress?.coins.toLocaleString("es-ES") ?? "—"}
               </p>
