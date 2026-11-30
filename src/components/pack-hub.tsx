@@ -498,6 +498,13 @@ function getPackOpeningState(
   };
 }
 
+function shouldSkipPackOpeningAnimation(): boolean {
+  return (
+    window.matchMedia("(max-width: 640px)").matches ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
 function PackArtwork({
   source,
   label,
@@ -740,29 +747,18 @@ export function PackHub({ initialCards, catalogError }: PackHubProps) {
   }, [cardsByKey, initialCards, router]);
 
   useEffect(() => {
-    if (!openingPack) return;
+    if (!openingPack || shouldSkipPackOpeningAnimation()) return;
 
-    const reducedMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    const mobile = window.matchMedia("(max-width: 640px)").matches;
-    const durationScale = reducedMotion ? 0.3 : 1;
-    const steps: { phase: PackOpeningPhase; delay: number }[] = mobile
-      ? [
-          { phase: "burst", delay: 40 },
-          { phase: "spin", delay: 100 },
-          { phase: "settled", delay: 240 },
-        ]
-      : [
-          { phase: "burst", delay: 350 },
-          { phase: "spin", delay: 450 },
-          { phase: "settled", delay: 5000 },
-        ];
+    const steps: { phase: PackOpeningPhase; delay: number }[] = [
+      { phase: "burst", delay: 350 },
+      { phase: "spin", delay: 450 },
+      { phase: "settled", delay: 5000 },
+    ];
     const timers: number[] = [];
     let elapsed = 0;
 
     for (const step of steps) {
-      elapsed += Math.round(step.delay * durationScale);
+      elapsed += step.delay;
       timers.push(
         window.setTimeout(() => {
           setOpeningPhase(step.phase);
@@ -881,7 +877,9 @@ export function PackHub({ initialCards, catalogError }: PackHubProps) {
         offer.source,
         packPrice,
       );
-      setOpeningPhase("sealed");
+      setOpeningPhase(
+        shouldSkipPackOpeningAnimation() ? "settled" : "sealed",
+      );
       setPendingPackOffer(null);
       setOpeningPack(packOpening);
       refreshProgress();
