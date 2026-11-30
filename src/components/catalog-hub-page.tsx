@@ -2,13 +2,12 @@ import Image from "next/image";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { CollectionHub } from "@/components/collection-hub";
-import { MarketHub } from "@/components/market-hub";
 import { PackHub } from "@/components/pack-hub";
 import { SbcHub } from "@/components/sbc-hub";
 import { fetchPlayerTeamCatalog } from "@/lib/card-catalog";
 
 type CatalogHubPageProps = {
-  view: "collection" | "catalog" | "market" | "packs" | "sbc";
+  view: "collection" | "catalog" | "packs" | "sbc";
 };
 
 export function CatalogHubPage({ view }: CatalogHubPageProps) {
@@ -42,9 +41,6 @@ async function CatalogHubContent({ view }: CatalogHubPageProps) {
   }
   if (view === "sbc") {
     return <SbcHub catalogError={catalog.error} initialCards={catalog.cards} />;
-  }
-  if (view === "market") {
-    return <MarketHub catalogError={catalog.error} initialCards={catalog.cards} />;
   }
   return (
     <CollectionHub

@@ -51,9 +51,9 @@ export type CardMarketActivity = {
 };
 export type CardMarketState = Record<string, CardMarketActivity>;
 
-export type MarketSaleType = "fixed" | "auction";
-export type MarketBidderType = "player" | "bot";
-export type MarketListing = {
+type MarketSaleType = "fixed" | "auction";
+type MarketBidderType = "player" | "bot";
+type MarketListing = {
   id: string;
   cardKey: string;
   sellerType: "player" | "bot";
@@ -66,13 +66,6 @@ export type MarketListing = {
   createdAt: number;
   expiresAt: number;
 };
-export type MarketEvent = {
-  id: string;
-  kind: "listed" | "sold" | "bid" | "outbid" | "won" | "expired" | "cancelled";
-  message: string;
-  createdAt: number;
-};
-
 type MissionCounters = {
   packsOpened: number;
   newPlayersCollected: number;
@@ -103,15 +96,13 @@ export type PendingChoicePack = {
 };
 
 type LocalGameState = {
-  version: 11;
+  version: 12;
   profile: LocalPlayerProfile | null;
   activeProfileId: string | null;
   ownedCardKeys: string[];
   scoutingPoints: number;
   packsSinceRare: number;
   marketActivity: CardMarketState;
-  marketListings: MarketListing[];
-  marketEvents: MarketEvent[];
   coins: number;
   persistedCoins?: number;
   lastFirstKickDate: string | null;
@@ -152,8 +143,6 @@ export type LocalGameProgress = {
   completedSbcIds: SbcChallengeId[];
   pendingChoicePack: PendingChoicePack | null;
   marketActivity: CardMarketState;
-  marketListings: MarketListing[];
-  marketEvents: MarketEvent[];
   dailyMissions: DailyMissionProgress[];
   weeklyMissions: WeeklyMissionProgress[];
 };
@@ -163,29 +152,7 @@ export const scoutingPointsPerPack = 100;
 export const rareGuaranteeInterval = 10;
 const maxPlayersPerPack = 30;
 const rareGuaranteeRank = getCardHierarchyRank("R", null);
-const marketListingDurationMs = 24 * 60 * 60 * 1000;
 const maxMarketListings = 60;
-const maxPlayerMarketListings = 20;
-const maxMarketEvents = 20;
-const botMarketStockTarget = 24;
-const botNames = [
-  "Haru",
-  "Sora",
-  "Akira",
-  "Riku",
-  "Yuna",
-  "Ren",
-  "Mika",
-  "Kaito",
-  "Natsu",
-  "Aoi",
-  "Tsubasa",
-  "Fubuki",
-  "Kazuki",
-  "Hikari",
-  "Shin",
-  "Rin",
-];
 
 const cardMarketPrices: Record<CardHierarchyCode, number> = {
   N: 400,
@@ -207,6 +174,7 @@ const LEGACY_STORAGE_KEY = "inazuma-ultimate-collection:v1";
 const TEMPORARY_UNLIMITED_COINS_ENABLED = false;
 const TEMPORARY_UNLIMITED_COINS = 1_000_000_000_000;
 const MAX_MARKET_ACTIVITY = 100;
+const cardSaleRate = 0.6;
 const dailyTrainingCooldownMs = 2 * 60 * 60 * 1000;
 const dailyMissionDefinitions: MissionDefinition<DailyMissionId>[] = [
   {
@@ -342,15 +310,13 @@ function emptySbcDailyState(date = getLocalDateKey()): SbcDailyState {
 
 function emptyState(): LocalGameState {
   return {
-    version: 11,
+    version: 12,
     profile: null,
     activeProfileId: null,
     ownedCardKeys: [],
     scoutingPoints: 0,
     packsSinceRare: 0,
     marketActivity: {},
-    marketListings: [],
-    marketEvents: [],
     coins: 0,
     lastFirstKickDate: null,
     lastDailyTrainingAt: null,
@@ -554,23 +520,6 @@ function isMarketListing(value: unknown): value is MarketListing {
   );
 }
 
-function isMarketEvent(value: unknown): value is MarketEvent {
-  if (!isRecord(value)) return false;
-  return (
-    typeof value.id === "string" &&
-    value.id.length > 0 &&
-    (value.kind === "listed" ||
-      value.kind === "sold" ||
-      value.kind === "bid" ||
-      value.kind === "outbid" ||
-      value.kind === "won" ||
-      value.kind === "expired" ||
-      value.kind === "cancelled") &&
-    typeof value.message === "string" &&
-    isNonNegativeInteger(value.createdAt)
-  );
-}
-
 function parseMarketListings(value: unknown): MarketListing[] {
   if (
     !Array.isArray(value) ||
@@ -580,19 +529,6 @@ function parseMarketListings(value: unknown): MarketListing[] {
   ) {
     throw new Error(
       "El formato de las publicaciones del mercado no es compatible; no se ha sobrescrito.",
-    );
-  }
-  return value;
-}
-
-function parseMarketEvents(value: unknown): MarketEvent[] {
-  if (
-    !Array.isArray(value) ||
-    value.length > maxMarketEvents ||
-    !value.every(isMarketEvent)
-  ) {
-    throw new Error(
-      "El formato de la actividad del mercado no es compatible; no se ha sobrescrito.",
     );
   }
   return value;
@@ -646,7 +582,8 @@ function readState(): LocalGameState {
       parsed.version !== 8 &&
       parsed.version !== 9 &&
       parsed.version !== 10 &&
-      parsed.version !== 11) ||
+      parsed.version !== 11 &&
+      parsed.version !== 12) ||
     !Array.isArray(parsed.ownedCardKeys) ||
     !parsed.ownedCardKeys.every((key) => typeof key === "string")
   ) {
@@ -689,12 +626,10 @@ function readState(): LocalGameState {
       "El formato del perfil local no es compatible; no se ha sobrescrito.",
     );
   }
-  const marketListings =
+  const legacyMarketListings =
     parsed.version === 11
       ? parseMarketListings(parsed.marketListings)
       : [];
-  const marketEvents =
-    parsed.version === 11 ? parseMarketEvents(parsed.marketEvents) : [];
   const activeProfileId = parsed.activeProfileId;
   const lastDailyTrainingAt =
     parsed.lastDailyTrainingAt === null
@@ -718,17 +653,44 @@ function readState(): LocalGameState {
     );
   }
 
+  const ownedCardKeys = [...parsed.ownedCardKeys];
+  let coins = parsed.coins;
+  const dailyMissionState =
+    parsed.dailyMissionState.date === getLocalDateKey()
+      ? { ...parsed.dailyMissionState }
+      : emptyDailyMissionState();
+  const weeklyMissionState =
+    parsed.weeklyMissionState.week === getLocalWeekKey()
+      ? { ...parsed.weeklyMissionState }
+      : emptyWeeklyMissionState();
+  for (const listing of legacyMarketListings) {
+    if (listing.sellerType === "player") {
+      if (listing.saleType === "auction" && listing.bidderType === "bot") {
+        coins += listing.bidAmount ?? 0;
+        dailyMissionState.cardsSold += 1;
+        weeklyMissionState.cardsSold += 1;
+      } else {
+        ownedCardKeys.push(listing.cardKey);
+      }
+    } else if (listing.bidderType === "player") {
+      coins += listing.bidAmount ?? 0;
+    }
+  }
+  if (!Number.isSafeInteger(coins)) {
+    throw new Error(
+      "La migración del mercado superaría el límite de monedas; no se ha modificado el guardado.",
+    );
+  }
+
   const state = withTemporaryCoins({
-    version: 11,
+    version: 12,
     profile,
     activeProfileId,
-    ownedCardKeys: [...parsed.ownedCardKeys],
+    ownedCardKeys,
     scoutingPoints,
     packsSinceRare,
     marketActivity: parseMarketActivity(parsed.marketActivity),
-    marketListings,
-    marketEvents,
-    coins: parsed.coins,
+    coins,
     lastFirstKickDate: parsed.lastFirstKickDate,
     lastDailyTrainingAt,
     sbcPackCredits: parsed.sbcPackCredits,
@@ -748,15 +710,15 @@ function readState(): LocalGameState {
       completed: [...new Set(parsed.sbcDailyState.completed)],
     },
     dailyMissionState: {
-      ...parsed.dailyMissionState,
-      claimed: [...new Set(parsed.dailyMissionState.claimed)],
+      ...dailyMissionState,
+      claimed: [...new Set(dailyMissionState.claimed)],
     },
     weeklyMissionState: {
-      ...parsed.weeklyMissionState,
-      claimed: [...new Set(parsed.weeklyMissionState.claimed)],
+      ...weeklyMissionState,
+      claimed: [...new Set(weeklyMissionState.claimed)],
     },
   });
-  if (parsed.version !== 11) writeState(state);
+  if (parsed.version !== 12) writeState(state);
   return state;
 }
 
@@ -820,8 +782,6 @@ function getProgressFromState(state: LocalGameState): LocalGameProgress {
     completedSbcIds: getCurrentSbcDailyState(state).completed,
     pendingChoicePack: state.pendingChoicePack,
     marketActivity: state.marketActivity,
-    marketListings: state.marketListings,
-    marketEvents: state.marketEvents,
     dailyMissions: dailyMissionDefinitions.map((mission) => ({
       ...mission,
       progress: dailyMissions[mission.counter],
@@ -929,452 +889,95 @@ export function getCardMarketPrice(
   );
 }
 
-function addMarketEvent(
-  events: MarketEvent[],
-  kind: MarketEvent["kind"],
-  message: string,
-  createdAt: number,
-): MarketEvent[] {
-  return [
-    ...events,
-    { id: crypto.randomUUID(), kind, message, createdAt },
-  ].slice(-maxMarketEvents);
-}
-
-function recordMarketAcquisition(
-  cardKey: string,
-  ownedCardKeys: string[],
-  dailyMissions: DailyMissionState,
-  weeklyMissions: WeeklyMissionState,
-): void {
-  const isNewCard = !ownedCardKeys.includes(cardKey);
-  ownedCardKeys.push(cardKey);
-  if (isNewCard) {
-    dailyMissions.newPlayersCollected += 1;
-    weeklyMissions.newPlayersCollected += 1;
-  }
-}
-
-function getRandomBotName(): string {
-  return botNames[Math.floor(Math.random() * botNames.length)];
-}
-
-function roundMarketPrice(price: number): number {
-  return Math.max(10, Math.round(price / 10) * 10);
-}
-
-export function getMinimumNextMarketBid(
-  listing: Pick<MarketListing, "price" | "bidAmount">,
+export function getCardSaleValue(
+  card: MarketCard,
+  marketActivity: CardMarketState = {},
 ): number {
-  const currentBid = listing.bidAmount ?? listing.price;
-  const increment = Math.max(10, Math.ceil(currentBid * 0.1 / 10) * 10);
-  return currentBid + increment;
+  return Math.max(
+    10,
+    Math.floor((getCardMarketPrice(card, marketActivity) * cardSaleRate) / 10) *
+      10,
+  );
 }
 
-export function createMarketListing(
-  card: CatalogCard,
-  saleType: MarketSaleType,
-  price: number,
-): void {
+export function buyCatalogCard(card: MarketCard): void {
   const state = readState();
   requireActiveProfile(state);
-  if (
-    card.type !== "player" ||
-    !card.key.startsWith("player:") ||
-    (saleType !== "fixed" && saleType !== "auction")
-  ) {
-    throw new Error("La publicación seleccionada no es válida.");
-  }
-  if (
-    !Number.isSafeInteger(price) ||
-    price < 10 ||
-    price > 1_000_000_000
-  ) {
-    throw new Error("El precio debe estar entre 10 y 1.000.000.000 monedas.");
-  }
-  if (!state.ownedCardKeys.includes(card.key)) {
-    throw new Error("No tienes una copia disponible para publicar.");
-  }
-  if (
-    state.marketListings.filter(({ sellerType }) => sellerType === "player")
-      .length >= maxPlayerMarketListings
-  ) {
-    throw new Error("Ya tienes el máximo de 20 publicaciones activas.");
-  }
-  if (state.marketListings.length >= maxMarketListings) {
-    throw new Error("El mercado está lleno; inténtalo más tarde.");
+  if (!card.key.startsWith("player:")) {
+    throw new Error("La carta seleccionada no es válida.");
   }
 
-  const now = Date.now();
-  const ownedCardKeys = [...state.ownedCardKeys];
-  ownedCardKeys.splice(ownedCardKeys.indexOf(card.key), 1);
-  const listing: MarketListing = {
-    id: crypto.randomUUID(),
-    cardKey: card.key,
-    sellerType: "player",
-    sellerName: state.profile?.handle ?? "Entrenador",
-    saleType,
-    price,
-    bidAmount: null,
-    bidderType: null,
-    bidderName: null,
-    createdAt: now,
-    expiresAt: now + marketListingDurationMs,
-  };
-  writeState({
-    ...state,
-    ownedCardKeys,
-    marketListings: [...state.marketListings, listing],
-    marketEvents: addMarketEvent(
-      state.marketEvents,
-      "listed",
-      `${card.name} publicada ${saleType === "fixed" ? "por" : "en subasta desde"} ${price.toLocaleString("es-ES")} monedas.`,
-      now,
-    ),
-  });
-}
-
-export function cancelMarketListing(
-  listingId: string,
-  cardName: string,
-): void {
-  const state = readState();
-  requireActiveProfile(state);
-  const listing = state.marketListings.find(({ id }) => id === listingId);
-  if (!listing || listing.sellerType !== "player") {
-    throw new Error("No se encontró tu publicación activa.");
-  }
-  if (listing.bidderType === "player") {
-    throw new Error("No puedes retirar una subasta con tu puja activa.");
-  }
-  const now = Date.now();
-  writeState({
-    ...state,
-    ownedCardKeys: [...state.ownedCardKeys, listing.cardKey],
-    marketListings: state.marketListings.filter(({ id }) => id !== listingId),
-    marketEvents: addMarketEvent(
-      state.marketEvents,
-      "cancelled",
-      `Retiraste la publicación de ${cardName}.`,
-      now,
-    ),
-  });
-}
-
-export function buyMarketListing(
-  listingId: string,
-  card: CatalogCard,
-): void {
-  const state = readState();
-  requireActiveProfile(state);
-  const listing = state.marketListings.find(({ id }) => id === listingId);
-  if (
-    !listing ||
-    listing.sellerType !== "bot" ||
-    listing.saleType !== "fixed" ||
-    listing.expiresAt <= Date.now() ||
-    listing.cardKey !== card.key ||
-    card.type !== "player"
-  ) {
-    throw new Error("Esta carta ya no está disponible en el mercado.");
-  }
-  if (state.coins < listing.price) {
+  const price = getCardMarketPrice(card, state.marketActivity);
+  if (state.coins < price) {
     throw new Error(
-      `Necesitas ${listing.price.toLocaleString("es-ES")} monedas para comprarla.`,
+      `Necesitas ${price.toLocaleString("es-ES")} monedas para comprarla.`,
     );
   }
 
-  const coins = state.coins - listing.price;
   const dailyMissions = getCurrentDailyMissionState(state);
   const weeklyMissions = getCurrentWeeklyMissionState(state);
-  const ownedCardKeys = [...state.ownedCardKeys];
-  recordMarketAcquisition(
-    card.key,
-    ownedCardKeys,
-    dailyMissions,
-    weeklyMissions,
-  );
-  const now = Date.now();
+  const isNewCard = !state.ownedCardKeys.includes(card.key);
   writeState({
     ...state,
-    coins,
-    ownedCardKeys,
+    ownedCardKeys: [...state.ownedCardKeys, card.key],
     marketActivity: incrementMarketActivity(
       state.marketActivity,
       card.key,
       "demand",
     ),
-    marketListings: state.marketListings.filter(({ id }) => id !== listingId),
-    marketEvents: addMarketEvent(
-      state.marketEvents,
-      "won",
-      `Compraste ${card.name} a ${listing.sellerName} por ${listing.price.toLocaleString("es-ES")} monedas.`,
-      now,
-    ),
-    dailyMissionState: dailyMissions,
-    weeklyMissionState: weeklyMissions,
+    coins: state.coins - price,
+    dailyMissionState: {
+      ...dailyMissions,
+      newPlayersCollected:
+        dailyMissions.newPlayersCollected + (isNewCard ? 1 : 0),
+    },
+    weeklyMissionState: {
+      ...weeklyMissions,
+      newPlayersCollected:
+        weeklyMissions.newPlayersCollected + (isNewCard ? 1 : 0),
+    },
   });
 }
 
-export function placeMarketBid(
-  listingId: string,
-  bidAmount: number,
-  cardName: string,
-): void {
+export function sellOwnedCard(card: MarketCard): number {
   const state = readState();
   requireActiveProfile(state);
-  const listing = state.marketListings.find(({ id }) => id === listingId);
-  if (
-    !listing ||
-    listing.sellerType !== "bot" ||
-    listing.saleType !== "auction" ||
-    listing.expiresAt <= Date.now()
-  ) {
-    throw new Error("Esta subasta ya no está disponible.");
+  if (!card.key.startsWith("player:")) {
+    throw new Error("La carta seleccionada no es válida.");
   }
-  const minimumBid = getMinimumNextMarketBid(listing);
-  if (
-    !Number.isSafeInteger(bidAmount) ||
-    bidAmount < minimumBid ||
-    bidAmount > 1_000_000_000
-  ) {
-    throw new Error(
-      `La puja debe ser de ${minimumBid.toLocaleString("es-ES")} a 1.000.000.000 monedas.`,
-    );
+  const index = state.ownedCardKeys.indexOf(card.key);
+  if (index < 0) {
+    throw new Error("No tienes esta carta para vender.");
   }
 
-  const refund = listing.bidderType === "player" ? listing.bidAmount ?? 0 : 0;
-  const availableCoins = state.coins + refund;
-  if (availableCoins < bidAmount) {
-    throw new Error("No tienes suficientes monedas para esa puja.");
-  }
-  const now = Date.now();
-  const nextListing: MarketListing = {
-    ...listing,
-    bidAmount,
-    bidderType: "player",
-    bidderName: state.profile?.handle ?? "Entrenador",
-  };
-  writeState({
-    ...state,
-    coins: availableCoins - bidAmount,
-    marketListings: state.marketListings.map((entry) =>
-      entry.id === listingId ? nextListing : entry,
-    ),
-    marketEvents: addMarketEvent(
-      state.marketEvents,
-      "bid",
-      `Pujaste ${bidAmount.toLocaleString("es-ES")} monedas por ${cardName}.`,
-      now,
-    ),
-  });
-}
-
-export function visitMarket(cards: CatalogCard[]): LocalGameProgress {
-  const state = readState();
-  requireActiveProfile(state);
-  const playerCards = cards.filter(
-    (card) => card.type === "player" && card.key.startsWith("player:"),
-  );
-  if (playerCards.length === 0) {
-    throw new Error("No hay cartas disponibles para cargar el mercado.");
-  }
-  const cardsByKey = new Map(playerCards.map((card) => [card.key, card]));
-  const now = Date.now();
   const ownedCardKeys = [...state.ownedCardKeys];
+  ownedCardKeys.splice(index, 1);
+  const saleValue = getCardSaleValue(card, state.marketActivity);
+  const coins = state.coins + saleValue;
+  if (!Number.isSafeInteger(coins)) {
+    throw new Error("El saldo de monedas superaría el límite permitido.");
+  }
   const dailyMissions = getCurrentDailyMissionState(state);
   const weeklyMissions = getCurrentWeeklyMissionState(state);
-  let coins = state.coins;
-  let marketActivity = state.marketActivity;
-  let marketEvents = [...state.marketEvents];
-  let activeListings: MarketListing[] = [];
-
-  for (const listing of state.marketListings) {
-    const card = cardsByKey.get(listing.cardKey);
-    if (listing.expiresAt > now && card) {
-      activeListings.push(listing);
-      continue;
-    }
-
-    if (listing.sellerType === "player") {
-      if (listing.saleType === "auction" && listing.bidderType === "bot") {
-        const saleCoins = coins + (listing.bidAmount ?? 0);
-        if (!Number.isSafeInteger(saleCoins)) {
-          throw new Error("El saldo de monedas superaría el límite permitido.");
-        }
-        coins = saleCoins;
-        dailyMissions.cardsSold += 1;
-        weeklyMissions.cardsSold += 1;
-        marketActivity = incrementMarketActivity(
-          marketActivity,
-          listing.cardKey,
-          "supply",
-        );
-        marketEvents = addMarketEvent(
-          marketEvents,
-          "sold",
-          `¡${card?.name ?? "Tu carta"} vendida a ${listing.bidderName} por ${(listing.bidAmount ?? 0).toLocaleString("es-ES")} monedas!`,
-          now,
-        );
-      } else {
-        ownedCardKeys.push(listing.cardKey);
-        marketEvents = addMarketEvent(
-          marketEvents,
-          "expired",
-          `${card?.name ?? "Una carta"} volvió a tu colección al terminar su publicación.`,
-          now,
-        );
-      }
-    } else if (
-      listing.saleType === "auction" &&
-      listing.bidderType === "player" &&
-      listing.bidAmount !== null
-    ) {
-      if (card) {
-        recordMarketAcquisition(
-          card.key,
-          ownedCardKeys,
-          dailyMissions,
-          weeklyMissions,
-        );
-        marketActivity = incrementMarketActivity(
-          marketActivity,
-          card.key,
-          "demand",
-        );
-        marketEvents = addMarketEvent(
-          marketEvents,
-          "won",
-          `¡Ganaste la subasta de ${card.name} por ${listing.bidAmount.toLocaleString("es-ES")} monedas!`,
-          now,
-        );
-      } else {
-        coins += listing.bidAmount;
-        marketEvents = addMarketEvent(
-          marketEvents,
-          "expired",
-          "La carta de tu subasta ya no está en el catálogo; se devolvió tu puja.",
-          now,
-        );
-      }
-    } else {
-      marketEvents = addMarketEvent(
-        marketEvents,
-        "expired",
-        `La publicación de ${card?.name ?? "una carta"} terminó sin venta.`,
-        now,
-      );
-    }
-  }
-
-  const listingsAfterBotActivity: MarketListing[] = [];
-  for (const listing of activeListings) {
-    const card = cardsByKey.get(listing.cardKey);
-    if (!card) continue;
-
-    if (listing.sellerType === "player" && listing.saleType === "fixed") {
-      const referencePrice = getCardMarketPrice(card, marketActivity);
-      const ratio = listing.price / referencePrice;
-      const botBuyChance = Math.max(
-        0.04,
-        Math.min(0.72, 0.62 / Math.max(0.75, ratio)),
-      );
-      if (Math.random() < botBuyChance) {
-        const saleCoins = coins + listing.price;
-        if (!Number.isSafeInteger(saleCoins)) {
-          throw new Error("El saldo de monedas superaría el límite permitido.");
-        }
-        coins = saleCoins;
-        dailyMissions.cardsSold += 1;
-        weeklyMissions.cardsSold += 1;
-        marketActivity = incrementMarketActivity(
-          marketActivity,
-          card.key,
-          "supply",
-        );
-        marketEvents = addMarketEvent(
-          marketEvents,
-          "sold",
-          `¡${card.name} vendida a ${listing.sellerName} por ${listing.price.toLocaleString("es-ES")} monedas!`,
-          now,
-        );
-        continue;
-      }
-    }
-
-    if (listing.saleType === "auction") {
-      const referencePrice = getCardMarketPrice(card, marketActivity);
-      const nextBid = getMinimumNextMarketBid(listing);
-      const botMaximumBid = roundMarketPrice(referencePrice * 1.65);
-      if (
-        nextBid <= botMaximumBid &&
-        Math.random() < (listing.sellerType === "player" ? 0.62 : 0.3)
-      ) {
-        const previousPlayerBid =
-          listing.bidderType === "player" ? listing.bidAmount ?? 0 : 0;
-        coins += previousPlayerBid;
-        const bidderName = getRandomBotName();
-        const updatedListing: MarketListing = {
-          ...listing,
-          bidAmount: nextBid,
-          bidderType: "bot",
-          bidderName,
-        };
-        marketEvents = addMarketEvent(
-          marketEvents,
-          listing.bidderType === "player" ? "outbid" : "bid",
-          listing.bidderType === "player"
-            ? `${bidderName} superó tu puja por ${card.name}; se devolvieron tus monedas.`
-            : `${bidderName} pujó ${nextBid.toLocaleString("es-ES")} monedas por ${card.name}.`,
-          now,
-        );
-        listingsAfterBotActivity.push(updatedListing);
-        continue;
-      }
-    }
-
-    listingsAfterBotActivity.push(listing);
-  }
-
-  activeListings = listingsAfterBotActivity;
-  while (
-    activeListings.filter(({ sellerType }) => sellerType === "bot").length <
-      botMarketStockTarget &&
-    activeListings.length < maxMarketListings
-  ) {
-    const card = playerCards[Math.floor(Math.random() * playerCards.length)];
-    const referencePrice = getCardMarketPrice(card, marketActivity);
-    const saleType: MarketSaleType = Math.random() < 0.28 ? "auction" : "fixed";
-    const price = roundMarketPrice(
-      referencePrice * (0.8 + Math.random() * 0.8),
-    );
-    activeListings.push({
-      id: crypto.randomUUID(),
-      cardKey: card.key,
-      sellerType: "bot",
-      sellerName: getRandomBotName(),
-      saleType,
-      price,
-      bidAmount: null,
-      bidderType: null,
-      bidderName: null,
-      createdAt: now,
-      expiresAt: now + marketListingDurationMs,
-    });
-  }
-
-  const nextState: LocalGameState = {
+  writeState({
     ...state,
-    coins,
     ownedCardKeys,
-    marketActivity,
-    marketListings: activeListings,
-    marketEvents,
-    dailyMissionState: dailyMissions,
-    weeklyMissionState: weeklyMissions,
-  };
-  writeState(nextState);
-  return getProgressFromState(nextState);
+    coins,
+    marketActivity: incrementMarketActivity(
+      state.marketActivity,
+      card.key,
+      "supply",
+    ),
+    dailyMissionState: {
+      ...dailyMissions,
+      cardsSold: dailyMissions.cardsSold + 1,
+    },
+    weeklyMissionState: {
+      ...weeklyMissions,
+      cardsSold: weeklyMissions.cardsSold + 1,
+    },
+  });
+  return saleValue;
 }
 
 export function openPlayerPack(

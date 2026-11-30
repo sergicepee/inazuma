@@ -23,11 +23,14 @@ import {
   migrateOwnedCardKeys,
 } from "@/lib/card-variants";
 import {
+  buyCatalogCard,
   getActiveLocalProfile,
   getCardMarketPrice,
+  getCardSaleValue,
   getLocalGameProgress,
   getOwnedCardKeys,
   replaceOwnedCardKeys,
+  sellOwnedCard,
   signOutLocalProfile,
   type LocalGameProgress,
 } from "@/lib/local-game-storage";
@@ -82,6 +85,7 @@ export function CollectionHub({
   const [ownedKeys, setOwnedKeys] = useState<string[]>([]);
   const [progress, setProgress] = useState<LocalGameProgress | null>(null);
   const [selectedCard, setSelectedCard] = useState<CatalogCard | null>(null);
+  const [marketNotice, setMarketNotice] = useState("");
   const [profileHandle, setProfileHandle] = useState("");
   const [loading, setLoading] = useState(true);
   const [pendingSignOut, setPendingSignOut] = useState(false);
@@ -256,6 +260,9 @@ export function CollectionHub({
   const selectedCardPrice = selectedCard
     ? getCardMarketPrice(selectedCard, progress?.marketActivity)
     : 0;
+  const selectedCardSaleValue = selectedCard
+    ? getCardSaleValue(selectedCard, progress?.marketActivity)
+    : 0;
 
   function updateSearch(value: string) {
     setSearch(value);
@@ -275,6 +282,38 @@ export function CollectionHub({
           : "No se pudo cerrar el perfil local.",
       );
       setPendingSignOut(false);
+    }
+  }
+
+  function buySelectedCard() {
+    if (!selectedCard) return;
+    try {
+      buyCatalogCard(selectedCard);
+      setOwnedKeys(getOwnedCardKeys());
+      setProgress(getLocalGameProgress());
+      setMarketNotice(`${selectedCard.name} añadida a tu colección.`);
+      setLocalStorageError("");
+    } catch (error) {
+      setLocalStorageError(
+        error instanceof Error ? error.message : "No se pudo comprar la carta.",
+      );
+    }
+  }
+
+  function sellSelectedCard() {
+    if (!selectedCard) return;
+    try {
+      const saleValue = sellOwnedCard(selectedCard);
+      setOwnedKeys(getOwnedCardKeys());
+      setProgress(getLocalGameProgress());
+      setMarketNotice(
+        `${selectedCard.name} vendida por ${saleValue.toLocaleString("es-ES")} monedas.`,
+      );
+      setLocalStorageError("");
+    } catch (error) {
+      setLocalStorageError(
+        error instanceof Error ? error.message : "No se pudo vender la carta.",
+      );
     }
   }
 
@@ -343,6 +382,11 @@ export function CollectionHub({
         {localStorageError && (
           <p className="collector-notice is-error" role="status">
             {localStorageError}
+          </p>
+        )}
+        {marketNotice && (
+          <p className="collector-notice" role="status">
+            {marketNotice}
           </p>
         )}
         {signOutError && (
@@ -603,6 +647,11 @@ export function CollectionHub({
                   {localStorageError}
                 </p>
               )}
+              {marketNotice && (
+                <p className="collector-notice" role="status">
+                  {marketNotice}
+                </p>
+              )}
               <dl className="card-detail-stats">
                 <div>
                   <dt>RAREZA</dt>
@@ -636,22 +685,25 @@ export function CollectionHub({
                 SALDO: ◈ {progress?.coins.toLocaleString("es-ES") ?? "—"}
               </p>
               <p className="card-detail-balance">
-                PRECIO DE REFERENCIA: ◈ {selectedCardPrice.toLocaleString("es-ES")}
+                VALOR DE MERCADO: ◈ {selectedCardPrice.toLocaleString("es-ES")}
               </p>
               {view === "catalog" ? (
-                <Link
+                <button
                   className="pixel-button pixel-button-primary card-market-action"
-                  href="/market"
+                  disabled={(progress?.coins ?? 0) < selectedCardPrice}
+                  onClick={buySelectedCard}
+                  type="button"
                 >
-                  BUSCAR PUBLICACIONES
-                </Link>
+                  COMPRAR · {selectedCardPrice.toLocaleString("es-ES")} MONEDAS
+                </button>
               ) : selectedCardCopies > 0 ? (
-                <Link
+                <button
                   className="pixel-button card-market-action"
-                  href="/market"
+                  onClick={sellSelectedCard}
+                  type="button"
                 >
-                  PUBLICAR EN EL MERCADO
-                </Link>
+                  VENDER UNA COPIA · {selectedCardSaleValue.toLocaleString("es-ES")} MONEDAS
+                </button>
               ) : (
                 <p className="card-detail-last-copy">
                   No tienes copias de esta carta para vender.
@@ -681,10 +733,6 @@ export function CollectionHub({
         >
           <CollectorNavIcon name="explore" />
           <small>EXPLORAR</small>
-        </Link>
-        <Link href="/market">
-          <CollectorNavIcon name="market" />
-          <small>MERCADO</small>
         </Link>
         <Link href="/packs">
           <CollectorNavIcon name="packs" />

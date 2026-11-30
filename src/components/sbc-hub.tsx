@@ -385,10 +385,6 @@ export function SbcHub({ initialCards, catalogError }: SbcHubProps) {
           <CollectorNavIcon name="explore" />
           <small>EXPLORAR</small>
         </Link>
-        <Link href="/market">
-          <CollectorNavIcon name="market" />
-          <small>MERCADO</small>
-        </Link>
         <Link href="/packs">
           <CollectorNavIcon name="packs" />
           <small>SOBRES</small>

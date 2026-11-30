@@ -745,12 +745,19 @@ export function PackHub({ initialCards, catalogError }: PackHubProps) {
     const reducedMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
+    const mobile = window.matchMedia("(max-width: 640px)").matches;
     const durationScale = reducedMotion ? 0.3 : 1;
-    const steps: { phase: PackOpeningPhase; delay: number }[] = [
-      { phase: "burst", delay: 350 },
-      { phase: "spin", delay: 450 },
-      { phase: "settled", delay: 5000 },
-    ];
+    const steps: { phase: PackOpeningPhase; delay: number }[] = mobile
+      ? [
+          { phase: "burst", delay: 40 },
+          { phase: "spin", delay: 100 },
+          { phase: "settled", delay: 240 },
+        ]
+      : [
+          { phase: "burst", delay: 350 },
+          { phase: "spin", delay: 450 },
+          { phase: "settled", delay: 5000 },
+        ];
     const timers: number[] = [];
     let elapsed = 0;
 
@@ -1515,10 +1522,6 @@ export function PackHub({ initialCards, catalogError }: PackHubProps) {
         <Link href="/cards">
           <CollectorNavIcon name="explore" />
           <small>EXPLORAR</small>
-        </Link>
-        <Link href="/market">
-          <CollectorNavIcon name="market" />
-          <small>MERCADO</small>
         </Link>
         <Link aria-current="page" className="is-active" href="/packs">
           <CollectorNavIcon name="packs" />

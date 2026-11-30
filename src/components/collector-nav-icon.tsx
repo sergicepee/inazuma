@@ -1,4 +1,4 @@
-type CollectorNavIconName = "team" | "explore" | "market" | "packs" | "sbc";
+type CollectorNavIconName = "team" | "explore" | "packs" | "sbc";
 
 type CollectorNavIconProps = {
   name: CollectorNavIconName;
@@ -36,13 +36,6 @@ export function CollectorNavIcon({ name }: CollectorNavIconProps) {
         <>
           <path d="M4 6h4V4h4V2h4v2h4v2h4v4h-2v10h-2v2H6v-2H4V10H2V8h2z" />
           <path d="M11 9h2v12h-2zM4 8h3v2H4zm13 0h3v2h-3z" fill="#0c3474" />
-        </>
-      )}
-      {name === "market" && (
-        <>
-          <path d="M3 3h18v4H3zM2 9h20v12H2z" />
-          <path d="M6 12h5v2H6zm0 4h12v2H6zm9-4h3v2h-3z" fill="#0c3474" />
-          <path d="M6 3h2v4H6zm10 0h2v4h-2z" fill="#0c3474" />
         </>
       )}
       {name === "sbc" && (
