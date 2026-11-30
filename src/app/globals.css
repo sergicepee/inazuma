@@ -8471,7 +8471,19 @@ a {
   }
 
   .filter-sort-group {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-column: 1 / -1;
+    align-items: end;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .filter-sort-group .pixel-select-label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    min-width: 0;
   }
 
   .pixel-select-label {
@@ -8482,6 +8494,13 @@ a {
     width: 100%;
     max-width: none;
     min-width: 0;
+    min-height: 44px;
+    font-size: 11px;
+  }
+
+  .filter-sort-group .pixel-select-label select {
+    width: 100%;
+    max-width: none;
   }
 
   .collectible-grid {

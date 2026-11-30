@@ -902,7 +902,9 @@ export function PackHub({ initialCards, catalogError }: PackHubProps) {
       const selected = [...choiceSelection.selected, card];
       if (selectedKeys) {
         setChoiceSelection(null);
-        setOpeningPhase("sealed");
+        setOpeningPhase(
+          shouldSkipPackOpeningAnimation() ? "settled" : "sealed",
+        );
         setOpeningPack(getPackOpeningState(choiceSelection.offer, selected));
       } else {
         setChoiceSelection({
