@@ -8472,22 +8472,16 @@ a {
 
   .filter-sort-group {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-column: 1 / -1;
     align-items: end;
     width: 100%;
     min-width: 0;
-    gap: 8px;
   }
 
   .filter-sort-group .pixel-select-label {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    width: 100%;
-    min-width: 0;
-  }
-
-  .filter-sort-group .collector-wallet-inline {
     width: 100%;
     min-width: 0;
   }
@@ -8500,7 +8494,8 @@ a {
     width: 100%;
     max-width: none;
     min-width: 0;
-    min-height: 44px;
+    height: 34px;
+    min-height: 34px;
     font-size: 11px;
   }
 
